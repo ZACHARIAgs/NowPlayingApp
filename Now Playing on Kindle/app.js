@@ -23,6 +23,8 @@ function isWithinNightSchedule(d = new Date()) {
 let lastScheduleWindow = isWithinNightSchedule();
 let isClockDimmed = lastScheduleWindow;
 let clockIntervalId = null;
+let overlayMeasureCtx = null;
+let overlayLayoutMetrics = { hoursX: 0, minutesX: 0, digitSize: 0 };
 const flipValues = { 'flip-hours': null, 'flip-minutes': null };
 const flipTimers = { 'flip-hours': null, 'flip-minutes': null };
 
@@ -438,22 +440,51 @@ function updateOverlayClockLayout() {
     const vmin = Math.min(W, H);
     const digitSize = Math.round(vmin * 0.56);
     const colonSize = Math.round(digitSize * 0.65);
+    const hoursX = Math.round(W * 0.27);
+    const minutesX = Math.round(W * 0.73);
+
+    overlayLayoutMetrics = { hoursX, minutesX, digitSize };
 
     if (overlayClockHours) {
-        overlayClockHours.setAttribute('x', String(Math.round(W * 0.27)));
+        overlayClockHours.setAttribute('x', String(hoursX));
         overlayClockHours.setAttribute('y', String(Math.round(H * 0.5)));
         overlayClockHours.setAttribute('font-size', String(digitSize));
     }
     if (overlayClockMinutes) {
-        overlayClockMinutes.setAttribute('x', String(Math.round(W * 0.73)));
+        overlayClockMinutes.setAttribute('x', String(minutesX));
         overlayClockMinutes.setAttribute('y', String(Math.round(H * 0.5)));
         overlayClockMinutes.setAttribute('font-size', String(digitSize));
     }
     if (overlayClockColon) {
-        overlayClockColon.setAttribute('x', String(Math.round(W * 0.5)));
         overlayClockColon.setAttribute('y', String(Math.round(H * 0.47)));
         overlayClockColon.setAttribute('font-size', String(colonSize));
     }
+
+    updateOverlayColonPosition();
+}
+
+function measureOverlayTextWidth(text, fontSize) {
+    if (!overlayMeasureCtx) {
+        const canvas = document.createElement('canvas');
+        overlayMeasureCtx = canvas.getContext('2d');
+    }
+    if (!overlayMeasureCtx) return 0;
+    overlayMeasureCtx.font = `800 ${fontSize}px 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif`;
+    return overlayMeasureCtx.measureText(text).width;
+}
+
+function updateOverlayColonPosition() {
+    if (!overlayClockColon || !overlayLayoutMetrics.digitSize) return;
+    const hoursStr = (overlayClockHours && overlayClockHours.textContent) || '12';
+    const minutesStr = (overlayClockMinutes && overlayClockMinutes.textContent) || '00';
+    const { hoursX, minutesX, digitSize } = overlayLayoutMetrics;
+
+    const hoursWidth = measureOverlayTextWidth(hoursStr, digitSize);
+    const minutesWidth = measureOverlayTextWidth(minutesStr, digitSize);
+
+    const hoursRight = hoursX + hoursWidth / 2;
+    const minutesLeft = minutesX - minutesWidth / 2;
+    overlayClockColon.setAttribute('x', String(Math.round((hoursRight + minutesLeft) / 2)));
 }
 
 function setClockMode(enabled) {
@@ -529,11 +560,17 @@ function updateClock(animate = true) {
     const hoursStr = String(hours12);
     const minutesStr = String(now.getMinutes()).padStart(2, '0');
 
+    let overlayTimeChanged = false;
     if (overlayClockHours && overlayClockHours.textContent !== hoursStr) {
         overlayClockHours.textContent = hoursStr;
+        overlayTimeChanged = true;
     }
     if (overlayClockMinutes && overlayClockMinutes.textContent !== minutesStr) {
         overlayClockMinutes.textContent = minutesStr;
+        overlayTimeChanged = true;
+    }
+    if (overlayTimeChanged) {
+        updateOverlayColonPosition();
     }
 
     const shouldAnimateFlip = animate && isClockMode;
