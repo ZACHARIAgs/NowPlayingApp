@@ -13,8 +13,22 @@
         <img id="background-image" src="" alt="">
     </div>
     
-    <!-- Darkening overlay -->
-    <div id="overlay"></div>
+    <!-- Darkening overlay with cutout clock (landscape Spotify viewer) -->
+    <div id="overlay">
+        <svg id="overlay-svg" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+                <mask id="overlay-clock-mask" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse">
+                    <rect id="overlay-mask-bg" x="0" y="0" width="100%" height="100%" fill="#ffffff" />
+                    <g id="overlay-clock-group">
+                        <text id="overlay-clock-hours" text-anchor="middle" dominant-baseline="central" fill="#000000">12</text>
+                        <text id="overlay-clock-colon" text-anchor="middle" dominant-baseline="central" fill="#333333">:</text>
+                        <text id="overlay-clock-minutes" text-anchor="middle" dominant-baseline="central" fill="#000000">00</text>
+                    </g>
+                </mask>
+            </defs>
+            <rect id="overlay-dark-rect" x="0" y="0" width="100%" height="100%" fill="#000000" fill-opacity="0.48" mask="url(#overlay-clock-mask)" />
+        </svg>
+    </div>
     
     <!-- Content container -->
     <div id="content-container">
@@ -38,8 +52,8 @@
 
     <!-- Clock container -->
     <div id="clock-container">
-        <!-- Style 0: Flip Clock -->
-        <div id="clock-flip" class="clock-face">
+        <!-- Flip Clock -->
+        <div id="clock-flip">
             <div class="flip-unit" id="flip-hours">
                 <div class="flip-card-top"><span>12</span></div>
                 <div class="flip-card-bottom"><span>12</span></div>
@@ -54,19 +68,6 @@
                 <div class="flip-leaf-bottom"><span>00</span></div>
                 <div class="flip-card-divider"></div>
             </div>
-        </div>
-
-        <!-- Style 1: Modern Rectangular Analog -->
-        <div id="clock-analog" class="clock-face">
-            <svg id="analog-svg" xmlns="http://www.w3.org/2000/svg">
-                <g id="analog-ticks"></g>
-                <line id="analog-hour-hand" x1="0" y1="0" x2="0" y2="0" />
-                <line id="analog-minute-hand" x1="0" y1="0" x2="0" y2="0" />
-                <g id="analog-second-group">
-                    <line id="analog-second-hand" x1="0" y1="0" x2="0" y2="0" />
-                    <circle id="analog-center-dot" cx="0" cy="0" r="6" />
-                </g>
-            </svg>
         </div>
     </div>
 

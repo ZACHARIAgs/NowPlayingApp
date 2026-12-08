@@ -14,9 +14,6 @@ let lastModeChange = 0;
 
 // ====== CLOCK STATE ======
 let isClockMode = false;
-let clockStyleIdx = parseInt(localStorage.getItem('clock_style') || '0', 10);
-if (Number.isNaN(clockStyleIdx) || clockStyleIdx < 0) clockStyleIdx = 0;
-clockStyleIdx = clockStyleIdx % 2;
 
 function isWithinNightSchedule(d = new Date()) {
     const h = d.getHours();
@@ -26,8 +23,6 @@ function isWithinNightSchedule(d = new Date()) {
 let lastScheduleWindow = isWithinNightSchedule();
 let isClockDimmed = lastScheduleWindow;
 let clockIntervalId = null;
-let analogRafId = null;
-let analogGeometry = null;
 const flipValues = { 'flip-hours': null, 'flip-minutes': null };
 const flipTimers = { 'flip-hours': null, 'flip-minutes': null };
 
@@ -45,16 +40,14 @@ const artistContainer = document.getElementById('artist-container');
 const contentContainer = document.getElementById('content-container');
 const swipeOverlay = document.getElementById('swipe-transition-overlay');
 const clockContainer = document.getElementById('clock-container');
-const clockFaces = [
-    document.getElementById('clock-flip'),
-    document.getElementById('clock-analog')
-];
-const analogSvg = document.getElementById('analog-svg');
-const analogTicksGroup = document.getElementById('analog-ticks');
-const analogHourHand = document.getElementById('analog-hour-hand');
-const analogMinuteHand = document.getElementById('analog-minute-hand');
-const analogSecondHand = document.getElementById('analog-second-hand');
-const analogCenterDot = document.getElementById('analog-center-dot');
+const overlaySvg = document.getElementById('overlay-svg');
+const overlayClockMask = document.getElementById('overlay-clock-mask');
+const overlayMaskBg = document.getElementById('overlay-mask-bg');
+const overlayDarkRect = document.getElementById('overlay-dark-rect');
+const overlayClockGroup = document.getElementById('overlay-clock-group');
+const overlayClockHours = document.getElementById('overlay-clock-hours');
+const overlayClockColon = document.getElementById('overlay-clock-colon');
+const overlayClockMinutes = document.getElementById('overlay-clock-minutes');
 
 // ====== AUTHENTICATION ======
 // PKCE Helpers
@@ -398,10 +391,7 @@ window.addEventListener('resize', () => {
         setupMarquee(titleContainer, titleWrapper, titleText);
         setupMarquee(artistContainer, artistWrapper, artistText);
     }
-    buildAnalogTicks();
-    if (isClockMode && clockStyleIdx === 1) {
-        renderAnalogHands();
-    }
+    updateOverlayClockLayout();
 });
 
 // ====== CLOCK LOGIC ======
@@ -419,25 +409,50 @@ function toggleClockDim() {
     applyClockDimState();
 }
 
-function applyClockStyle() {
-    clockFaces.forEach((face, idx) => {
-        if (!face) return;
-        if (idx === clockStyleIdx) {
-            face.classList.add('active');
-        } else {
-            face.classList.remove('active');
-        }
-    });
+function updateOverlayClockLayout() {
+    if (!overlaySvg || !overlayClockMask || !overlayMaskBg || !overlayDarkRect || !overlayClockGroup) return;
+    const W = document.documentElement.clientWidth || window.innerWidth || 800;
+    const H = document.documentElement.clientHeight || window.innerHeight || 600;
 
-    if (isClockMode && clockStyleIdx === 0) {
-        updateClock(false);
+    overlaySvg.setAttribute('width', String(W));
+    overlaySvg.setAttribute('height', String(H));
+    overlaySvg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+    overlayClockMask.setAttribute('x', '0');
+    overlayClockMask.setAttribute('y', '0');
+    overlayClockMask.setAttribute('width', String(W));
+    overlayClockMask.setAttribute('height', String(H));
+
+    overlayMaskBg.setAttribute('width', String(W));
+    overlayMaskBg.setAttribute('height', String(H));
+    overlayDarkRect.setAttribute('width', String(W));
+    overlayDarkRect.setAttribute('height', String(H));
+
+    const isPortrait = window.matchMedia('(max-aspect-ratio: 3/4)').matches || (W / H <= 0.75);
+    if (isPortrait) {
+        overlayClockGroup.setAttribute('display', 'none');
+    } else {
+        overlayClockGroup.removeAttribute('display');
     }
 
-    if (isClockMode && clockStyleIdx === 1) {
-        buildAnalogTicks();
-        startAnalogAnimation();
-    } else {
-        stopAnalogAnimation();
+    const vmin = Math.min(W, H);
+    const digitSize = Math.round(vmin * 0.56);
+    const colonSize = Math.round(digitSize * 0.65);
+
+    if (overlayClockHours) {
+        overlayClockHours.setAttribute('x', String(Math.round(W * 0.27)));
+        overlayClockHours.setAttribute('y', String(Math.round(H * 0.5)));
+        overlayClockHours.setAttribute('font-size', String(digitSize));
+    }
+    if (overlayClockMinutes) {
+        overlayClockMinutes.setAttribute('x', String(Math.round(W * 0.73)));
+        overlayClockMinutes.setAttribute('y', String(Math.round(H * 0.5)));
+        overlayClockMinutes.setAttribute('font-size', String(digitSize));
+    }
+    if (overlayClockColon) {
+        overlayClockColon.setAttribute('x', String(Math.round(W * 0.5)));
+        overlayClockColon.setAttribute('y', String(Math.round(H * 0.47)));
+        overlayClockColon.setAttribute('font-size', String(colonSize));
     }
 }
 
@@ -448,13 +463,13 @@ function setClockMode(enabled) {
         backgroundImage.style.display = 'none';
         clockContainer.style.display = 'flex';
         applyClockDimState();
-        applyClockStyle();
         updateClock(false);
     } else {
         clockContainer.style.display = 'none';
-        stopAnalogAnimation();
         contentContainer.style.display = '';
         backgroundImage.style.display = '';
+        updateOverlayClockLayout();
+        updateClock(false);
     }
 }
 
@@ -514,141 +529,16 @@ function updateClock(animate = true) {
     const hoursStr = String(hours12);
     const minutesStr = String(now.getMinutes()).padStart(2, '0');
 
-    const shouldAnimateFlip = animate && isClockMode && clockStyleIdx === 0;
+    if (overlayClockHours && overlayClockHours.textContent !== hoursStr) {
+        overlayClockHours.textContent = hoursStr;
+    }
+    if (overlayClockMinutes && overlayClockMinutes.textContent !== minutesStr) {
+        overlayClockMinutes.textContent = minutesStr;
+    }
+
+    const shouldAnimateFlip = animate && isClockMode;
     updateFlipUnit('flip-hours', hoursStr, shouldAnimateFlip);
     updateFlipUnit('flip-minutes', minutesStr, shouldAnimateFlip);
-}
-
-function buildAnalogTicks() {
-    if (!analogSvg || !analogTicksGroup) return;
-    const W = document.documentElement.clientWidth || window.innerWidth || 800;
-    const H = document.documentElement.clientHeight || window.innerHeight || 600;
-    analogSvg.setAttribute('width', String(W));
-    analogSvg.setAttribute('height', String(H));
-    analogSvg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-
-    const cx = W / 2;
-    const cy = H / 2;
-    const padding = 20;
-    const rx = Math.max(40, W / 2 - padding);
-    const ry = Math.max(40, H / 2 - padding);
-    const cr = Math.min(rx, ry) * 0.22;
-    const ix = rx - cr;
-    const iy = ry - cr;
-
-    const minRadius = Math.max(30, Math.min(rx, ry) - 50);
-    analogGeometry = { cx, cy, minRadius };
-
-    const hourWidth = Math.max(11, Math.round(minRadius * 0.068));
-    const minuteWidth = Math.max(7, Math.round(minRadius * 0.04));
-    analogHourHand.setAttribute('stroke-width', String(hourWidth));
-    analogMinuteHand.setAttribute('stroke-width', String(minuteWidth));
-    analogSecondHand.setAttribute('stroke-width', '3.5');
-    analogCenterDot.setAttribute('cx', String(cx));
-    analogCenterDot.setAttribute('cy', String(cy));
-    analogCenterDot.setAttribute('r', String(Math.max(8, Math.round(minRadius * 0.048))));
-
-    const svgNS = 'http://www.w3.org/2000/svg';
-    while (analogTicksGroup.firstChild) {
-        analogTicksGroup.removeChild(analogTicksGroup.firstChild);
-    }
-
-    for (let i = 0; i < 60; i++) {
-        const theta = (i * 6) * Math.PI / 180;
-        const dx = Math.sin(theta);
-        const dy = -Math.cos(theta);
-        const ax = Math.abs(dx);
-        const ay = Math.abs(dy);
-
-        let t = 0;
-        let hitEdge = false;
-
-        if (ax > 1e-6) {
-            const tv = rx / ax;
-            if (tv * ay <= iy + 1e-6) {
-                t = tv;
-                hitEdge = true;
-            }
-        }
-        if (!hitEdge && ay > 1e-6) {
-            const th = ry / ay;
-            if (th * ax <= ix + 1e-6) {
-                t = th;
-                hitEdge = true;
-            }
-        }
-        if (!hitEdge) {
-            const b = ax * ix + ay * iy;
-            const c = ix * ix + iy * iy - cr * cr;
-            t = b + Math.sqrt(Math.max(0, b * b - c));
-        }
-
-        const isMajor = (i % 5 === 0);
-        const tickLen = isMajor ? 44 : 24;
-        const x1 = cx + t * dx;
-        const y1 = cy + t * dy;
-        const x2 = cx + (t - tickLen) * dx;
-        const y2 = cy + (t - tickLen) * dy;
-
-        const line = document.createElementNS(svgNS, 'line');
-        line.setAttribute('x1', x1.toFixed(2));
-        line.setAttribute('y1', y1.toFixed(2));
-        line.setAttribute('x2', x2.toFixed(2));
-        line.setAttribute('y2', y2.toFixed(2));
-        line.setAttribute('stroke-width', isMajor ? '8' : '3.5');
-        line.setAttribute('class', isMajor ? 'analog-tick analog-tick-major' : 'analog-tick analog-tick-minor');
-        analogTicksGroup.appendChild(line);
-    }
-}
-
-function setHandCoords(lineEl, cx, cy, angleRad, startOffset, endOffset) {
-    const dx = Math.sin(angleRad);
-    const dy = -Math.cos(angleRad);
-    lineEl.setAttribute('x1', (cx + startOffset * dx).toFixed(2));
-    lineEl.setAttribute('y1', (cy + startOffset * dy).toFixed(2));
-    lineEl.setAttribute('x2', (cx + endOffset * dx).toFixed(2));
-    lineEl.setAttribute('y2', (cy + endOffset * dy).toFixed(2));
-}
-
-function renderAnalogHands() {
-    if (!analogGeometry) buildAnalogTicks();
-    if (!analogGeometry) return;
-
-    const { cx, cy, minRadius } = analogGeometry;
-    const now = new Date();
-    const ms = now.getMilliseconds();
-    const sec = now.getSeconds() + ms / 1000;
-    const min = now.getMinutes() + sec / 60;
-    const hr = (now.getHours() % 12) + min / 60;
-
-    const hrAngle = (hr * 30) * Math.PI / 180;
-    const minAngle = (min * 6) * Math.PI / 180;
-    const secAngle = (sec * 6) * Math.PI / 180;
-
-    setHandCoords(analogHourHand, cx, cy, hrAngle, 0, minRadius * 0.56);
-    setHandCoords(analogMinuteHand, cx, cy, minAngle, 0, minRadius * 0.88);
-    setHandCoords(analogSecondHand, cx, cy, secAngle, -minRadius * 0.18, minRadius * 0.94);
-}
-
-function startAnalogAnimation() {
-    if (analogRafId !== null) return;
-    function frame() {
-        if (!isClockMode || clockStyleIdx !== 1) {
-            analogRafId = null;
-            return;
-        }
-        renderAnalogHands();
-        analogRafId = requestAnimationFrame(frame);
-    }
-    renderAnalogHands();
-    analogRafId = requestAnimationFrame(frame);
-}
-
-function stopAnalogAnimation() {
-    if (analogRafId !== null) {
-        cancelAnimationFrame(analogRafId);
-        analogRafId = null;
-    }
 }
 
 function resumeSpotifyFromClock() {
@@ -660,9 +550,8 @@ function resumeSpotifyFromClock() {
 }
 
 function initClock() {
-    buildAnalogTicks();
+    updateOverlayClockLayout();
     applyClockDimState();
-    applyClockStyle();
     updateClock(false);
     if (!clockIntervalId) {
         clockIntervalId = setInterval(() => updateClock(true), 1000);
@@ -768,9 +657,11 @@ document.addEventListener('touchstart', (e) => {
         touchSwipeDirection = null;
         maxTouches = e.touches.length;
         
-        swipeOverlay.style.transition = 'none';
-        swipeOverlay.style.transform = 'translateX(100%)';
-        swipeOverlay.style.opacity = '1';
+        if (!isClockMode) {
+            swipeOverlay.style.transition = 'none';
+            swipeOverlay.style.transform = 'translateX(100%)';
+            swipeOverlay.style.opacity = '1';
+        }
     } else {
         // Update max touches if more fingers land mid-gesture
         if (e.touches.length > maxTouches) {
@@ -780,8 +671,8 @@ document.addEventListener('touchstart', (e) => {
 });
 
 document.addEventListener('touchmove', (e) => {
-    // Disable drag logic if they are using 2 fingers
-    if (!isDragging || isProcessingSwipe || maxTouches >= 2) return;
+    // Disable drag logic if they are using 2 fingers or in Flip Clock mode
+    if (!isDragging || isProcessingSwipe || maxTouches >= 2 || isClockMode) return;
     
     const currentX = e.changedTouches[0].screenX;
     const currentY = e.changedTouches[0].screenY;
@@ -823,11 +714,18 @@ document.addEventListener('touchend', (e) => {
                 toggleClockDim();
             } else {
                 cyclePlaybackMode();
+                swipeOverlay.style.opacity = '0';
+                swipeOverlay.style.transform = 'translateX(100%)';
             }
-            swipeOverlay.style.opacity = '0';
-            swipeOverlay.style.transform = 'translateX(100%)';
-        } else {
+        } else if (!isClockMode) {
             abortSwipe(0);
+        }
+        return;
+    }
+
+    if (isClockMode) {
+        if (Math.abs(diffX) <= 10 && Math.abs(diffY) <= 10 && time < 300) {
+            resumeSpotifyFromClock();
         }
         return;
     }
@@ -837,40 +735,30 @@ document.addEventListener('touchend', (e) => {
         swipeOverlay.style.transition = 'transform 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94)';
         swipeOverlay.style.transform = 'translateX(0)';
         
-        if (isClockMode) {
-            setTimeout(() => {
-                clockStyleIdx = (clockStyleIdx + 1) % 2;
-                localStorage.setItem('clock_style', String(clockStyleIdx));
-                applyClockStyle();
-                fadeOutSwipeTransition();
-            }, 300);
-        } else {
-            if (diffX > 0) spotifyAction('previous'); 
-            else spotifyAction('next');
-            
-            setTimeout(() => {
-                if (isProcessingSwipe) fadeOutSwipeTransition();
-            }, 3000);
-        }
+        if (diffX > 0) spotifyAction('previous'); 
+        else spotifyAction('next');
+        
+        setTimeout(() => {
+            if (isProcessingSwipe) fadeOutSwipeTransition();
+        }, 3000);
     } else {
         if (Math.abs(diffX) > 10) {
             abortSwipe(diffX);
         } else {
             swipeOverlay.style.opacity = '0';
             swipeOverlay.style.transform = 'translateX(100%)';
-            if (time < 300) {
-                if (isClockMode) {
-                    resumeSpotifyFromClock();
-                } else {
-                    togglePlayPause();
-                }
-            }
+            if (time < 300) togglePlayPause();
         }
     }
 });
 
 document.addEventListener('touchcancel', (e) => {
     if (!isDragging || e.touches.length > 0) return;
+
+    if (isClockMode) {
+        isDragging = false;
+        return;
+    }
     
     let diffX = 0;
     if (e.changedTouches && e.changedTouches.length > 0) {
