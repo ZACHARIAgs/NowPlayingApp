@@ -57,7 +57,6 @@ html, body {
 }
 
 #overlay-clock-hours,
-#overlay-clock-colon,
 #overlay-clock-minutes {
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     font-weight: 800;
@@ -251,11 +250,15 @@ html, body {
     bottom: 0;
     width: 100%;
     height: 100%;
-    z-index: 3;
-    display: none;
+    z-index: 4;
+    display: flex;
     justify-content: center;
     align-items: center;
     background-color: #000000;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.5s ease;
     user-select: none;
     -webkit-user-select: none;
 }

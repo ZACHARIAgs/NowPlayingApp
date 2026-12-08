@@ -23,6 +23,8 @@ function isWithinNightSchedule(d = new Date()) {
 let lastScheduleWindow = isWithinNightSchedule();
 let isClockDimmed = lastScheduleWindow;
 let clockIntervalId = null;
+let clockFadeTimer = null;
+let clockInitializedDisplay = false;
 let overlayMeasureCtx = null;
 let overlayLayoutMetrics = { hoursX: 0, minutesX: 0, digitSize: 0 };
 const flipValues = { 'flip-hours': null, 'flip-minutes': null };
@@ -48,7 +50,8 @@ const overlayMaskBg = document.getElementById('overlay-mask-bg');
 const overlayDarkRect = document.getElementById('overlay-dark-rect');
 const overlayClockGroup = document.getElementById('overlay-clock-group');
 const overlayClockHours = document.getElementById('overlay-clock-hours');
-const overlayClockColon = document.getElementById('overlay-clock-colon');
+const overlayColonTop = document.getElementById('overlay-colon-top');
+const overlayColonBottom = document.getElementById('overlay-colon-bottom');
 const overlayClockMinutes = document.getElementById('overlay-clock-minutes');
 
 // ====== AUTHENTICATION ======
@@ -197,7 +200,7 @@ async function refreshToken() {
 }
 
 async function startPolling() {
-    setClockMode(true);
+    setClockMode(true, false);
     fetchNowPlaying(); // fetch immediately
     setInterval(fetchNowPlaying, 5000); // then every 5 seconds
 }
@@ -439,25 +442,29 @@ function updateOverlayClockLayout() {
 
     const vmin = Math.min(W, H);
     const digitSize = Math.round(vmin * 0.56);
-    const colonSize = Math.round(digitSize * 0.65);
     const hoursX = Math.round(W * 0.27);
     const minutesX = Math.round(W * 0.73);
+    const centerY = Math.round(H * 0.5);
+    const colonRadius = Math.max(4, Math.round(digitSize * 0.068));
+    const colonOffsetY = Math.round(digitSize * 0.16);
 
     overlayLayoutMetrics = { hoursX, minutesX, digitSize };
 
     if (overlayClockHours) {
         overlayClockHours.setAttribute('x', String(hoursX));
-        overlayClockHours.setAttribute('y', String(Math.round(H * 0.5)));
+        overlayClockHours.setAttribute('y', String(centerY));
         overlayClockHours.setAttribute('font-size', String(digitSize));
     }
     if (overlayClockMinutes) {
         overlayClockMinutes.setAttribute('x', String(minutesX));
-        overlayClockMinutes.setAttribute('y', String(Math.round(H * 0.5)));
+        overlayClockMinutes.setAttribute('y', String(centerY));
         overlayClockMinutes.setAttribute('font-size', String(digitSize));
     }
-    if (overlayClockColon) {
-        overlayClockColon.setAttribute('y', String(Math.round(H * 0.47)));
-        overlayClockColon.setAttribute('font-size', String(colonSize));
+    if (overlayColonTop && overlayColonBottom) {
+        overlayColonTop.setAttribute('cy', String(centerY - colonOffsetY));
+        overlayColonTop.setAttribute('r', String(colonRadius));
+        overlayColonBottom.setAttribute('cy', String(centerY + colonOffsetY));
+        overlayColonBottom.setAttribute('r', String(colonRadius));
     }
 
     updateOverlayColonPosition();
@@ -474,7 +481,7 @@ function measureOverlayTextWidth(text, fontSize) {
 }
 
 function updateOverlayColonPosition() {
-    if (!overlayClockColon || !overlayLayoutMetrics.digitSize) return;
+    if (!overlayColonTop || !overlayColonBottom || !overlayLayoutMetrics.digitSize) return;
     const hoursStr = (overlayClockHours && overlayClockHours.textContent) || '12';
     const minutesStr = (overlayClockMinutes && overlayClockMinutes.textContent) || '00';
     const { hoursX, minutesX, digitSize } = overlayLayoutMetrics;
@@ -484,23 +491,66 @@ function updateOverlayColonPosition() {
 
     const hoursRight = hoursX + hoursWidth / 2;
     const minutesLeft = minutesX - minutesWidth / 2;
-    overlayClockColon.setAttribute('x', String(Math.round((hoursRight + minutesLeft) / 2)));
+    const colonX = Math.round((hoursRight + minutesLeft) / 2);
+    overlayColonTop.setAttribute('cx', String(colonX));
+    overlayColonBottom.setAttribute('cx', String(colonX));
 }
 
-function setClockMode(enabled) {
+function setClockMode(enabled, animate = true) {
+    if (clockFadeTimer) {
+        clearTimeout(clockFadeTimer);
+        clockFadeTimer = null;
+    }
+
+    const changed = (isClockMode !== enabled) || !clockInitializedDisplay;
     isClockMode = enabled;
+    clockInitializedDisplay = true;
+
     if (enabled) {
-        contentContainer.style.display = 'none';
-        backgroundImage.style.display = 'none';
-        clockContainer.style.display = 'flex';
         applyClockDimState();
         updateClock(false);
+        if (!animate) {
+            clockContainer.style.transition = 'none';
+            clockContainer.style.visibility = 'visible';
+            clockContainer.style.pointerEvents = 'auto';
+            clockContainer.style.opacity = '1';
+            contentContainer.style.display = 'none';
+            backgroundImage.style.display = 'none';
+        } else if (changed || clockContainer.style.opacity !== '1') {
+            clockContainer.style.visibility = 'visible';
+            clockContainer.style.pointerEvents = 'auto';
+            void clockContainer.offsetWidth;
+            clockContainer.style.transition = 'opacity 0.5s ease';
+            clockContainer.style.opacity = '1';
+            clockFadeTimer = setTimeout(() => {
+                if (isClockMode) {
+                    contentContainer.style.display = 'none';
+                    backgroundImage.style.display = 'none';
+                }
+                clockFadeTimer = null;
+            }, 520);
+        }
     } else {
-        clockContainer.style.display = 'none';
         contentContainer.style.display = '';
         backgroundImage.style.display = '';
         updateOverlayClockLayout();
         updateClock(false);
+        if (!animate) {
+            clockContainer.style.transition = 'none';
+            clockContainer.style.opacity = '0';
+            clockContainer.style.visibility = 'hidden';
+            clockContainer.style.pointerEvents = 'none';
+        } else if (changed || clockContainer.style.opacity !== '0') {
+            clockContainer.style.pointerEvents = 'none';
+            clockContainer.style.transition = 'opacity 0.5s ease';
+            clockContainer.style.opacity = '0';
+            clockFadeTimer = setTimeout(() => {
+                if (!isClockMode) {
+                    clockContainer.style.visibility = 'hidden';
+                }
+                clockFadeTimer = null;
+            }, 520);
+        }
     }
 }
 
