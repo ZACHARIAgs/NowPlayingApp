@@ -35,6 +35,10 @@ let isClockDimmed = lastScheduleWindow;
 let clockIntervalId = null;
 let clockFadeTimer = null;
 let clockInitializedDisplay = false;
+let currentImageUrl = null;
+let artFadeTimer = null;
+let artTransitionToken = 0;
+let lastSwipeActionTime = 0;
 let overlayMeasureCtx = null;
 let overlayLayoutMetrics = { hoursX: 0, minutesX: 0, digitSize: 0 };
 const flipValues = { 'flip-hours': null, 'flip-minutes': null };
@@ -44,7 +48,10 @@ const flipTimers = { 'flip-hours': null, 'flip-minutes': null };
 const loginOverlay = document.getElementById('login-overlay');
 const loginButton = document.getElementById('login-button');
 const albumArt = document.getElementById('album-art');
+const albumArtFade = document.getElementById('album-art-fade');
+const backgroundContainer = document.getElementById('background-container');
 const backgroundImage = document.getElementById('background-image');
+const backgroundImageFade = document.getElementById('background-image-fade');
 const titleText = document.getElementById('title-text');
 const artistText = document.getElementById('artist-text');
 const titleWrapper = document.getElementById('title-wrapper');
@@ -286,7 +293,98 @@ async function fetchNowPlaying() {
 }
 
 
+function clearAlbumArtFade() {
+    if (artFadeTimer) {
+        clearTimeout(artFadeTimer);
+        artFadeTimer = null;
+    }
+    if (albumArtFade) {
+        albumArtFade.style.transition = 'none';
+        albumArtFade.style.opacity = '0';
+        albumArtFade.style.display = 'none';
+        albumArtFade.src = '';
+    }
+    if (backgroundImageFade) {
+        backgroundImageFade.style.transition = 'none';
+        backgroundImageFade.style.opacity = '0';
+        backgroundImageFade.style.display = 'none';
+        backgroundImageFade.src = '';
+    }
+}
+
+function applyAlbumArt(imageUrl, shouldFade) {
+    const token = ++artTransitionToken;
+
+    if (!imageUrl) {
+        clearAlbumArtFade();
+        albumArt.parentElement.style.opacity = "0";
+        albumArt.src = '';
+        backgroundImage.src = '';
+        currentImageUrl = null;
+        return;
+    }
+
+    if (imageUrl === currentImageUrl) {
+        albumArt.parentElement.style.opacity = "1";
+        return;
+    }
+
+    if (!shouldFade || !currentImageUrl) {
+        clearAlbumArtFade();
+        albumArt.src = imageUrl;
+        backgroundImage.src = imageUrl;
+        albumArt.parentElement.style.opacity = "1";
+        currentImageUrl = imageUrl;
+        return;
+    }
+
+    const previousUrl = currentImageUrl;
+    const preloader = new Image();
+
+    preloader.onload = () => {
+        if (token !== artTransitionToken || isClockMode) return;
+        clearAlbumArtFade();
+
+        albumArtFade.src = previousUrl;
+        backgroundImageFade.src = previousUrl;
+        albumArtFade.style.transition = 'none';
+        backgroundImageFade.style.transition = 'none';
+        albumArtFade.style.opacity = '1';
+        backgroundImageFade.style.opacity = '1';
+        albumArtFade.style.display = 'block';
+        backgroundImageFade.style.display = 'block';
+
+        albumArt.src = imageUrl;
+        backgroundImage.src = imageUrl;
+        albumArt.parentElement.style.opacity = '1';
+        currentImageUrl = imageUrl;
+
+        void albumArtFade.offsetWidth;
+
+        albumArtFade.style.transition = 'opacity 0.6s ease';
+        backgroundImageFade.style.transition = 'opacity 0.6s ease';
+        albumArtFade.style.opacity = '0';
+        backgroundImageFade.style.opacity = '0';
+
+        artFadeTimer = setTimeout(() => {
+            clearAlbumArtFade();
+        }, 650);
+    };
+
+    preloader.onerror = () => {
+        if (token !== artTransitionToken) return;
+        clearAlbumArtFade();
+        albumArt.src = imageUrl;
+        backgroundImage.src = imageUrl;
+        albumArt.parentElement.style.opacity = '1';
+        currentImageUrl = imageUrl;
+    };
+
+    preloader.src = imageUrl;
+}
+
 function updateUI(title, artist, imageUrl, isPlaying) {
+    const wasClockMode = isClockMode;
     if (!shouldShowSpotify(title !== 'Nothing playing' && isPlaying !== false)) {
         setClockMode(true);
         return; // Skip rest of updates to display bedroom clock
@@ -297,15 +395,9 @@ function updateUI(title, artist, imageUrl, isPlaying) {
     titleText.innerText = title;
     artistText.innerText = artist;
 
-    if (imageUrl) {
-        albumArt.src = imageUrl;
-        albumArt.parentElement.style.opacity = "1";
-        backgroundImage.src = imageUrl;
-    } else {
-        albumArt.parentElement.style.opacity = "0";
-        albumArt.src = '';
-        backgroundImage.src = '';
-    }
+    const isSwipeTriggered = isProcessingSwipe || (Date.now() - lastSwipeActionTime < 1500);
+    const shouldFadeArt = !wasClockMode && !isSwipeTriggered;
+    applyAlbumArt(imageUrl, shouldFadeArt);
 
     // Reset animations
     setupMarquee(titleContainer, titleWrapper, titleText);
@@ -531,7 +623,8 @@ function setClockMode(enabled, animate = true) {
             clockContainer.style.pointerEvents = 'auto';
             clockContainer.style.opacity = '1';
             contentContainer.style.display = 'none';
-            backgroundImage.style.display = 'none';
+            backgroundContainer.style.display = 'none';
+            clearAlbumArtFade();
         } else if (changed || clockContainer.style.opacity !== '1') {
             clockContainer.style.visibility = 'visible';
             clockContainer.style.pointerEvents = 'auto';
@@ -541,14 +634,15 @@ function setClockMode(enabled, animate = true) {
             clockFadeTimer = setTimeout(() => {
                 if (isClockMode) {
                     contentContainer.style.display = 'none';
-                    backgroundImage.style.display = 'none';
+                    backgroundContainer.style.display = 'none';
+                    clearAlbumArtFade();
                 }
                 clockFadeTimer = null;
             }, 520);
         }
     } else {
         contentContainer.style.display = '';
-        backgroundImage.style.display = '';
+        backgroundContainer.style.display = '';
         updateOverlayClockLayout();
         updateClock(false);
         if (!animate) {
@@ -648,7 +742,7 @@ function resumeSpotifyFromClock() {
     spotifyAction('play', 'PUT');
     if (currentTrackId && currentTrackId !== 'none' && titleText.innerText !== 'Waiting for Spotify...') {
         currentIsPlaying = true;
-        updateUI(titleText.innerText, artistText.innerText, backgroundImage.src, true);
+        updateUI(titleText.innerText, artistText.innerText, currentImageUrl, true);
     }
 }
 
@@ -712,11 +806,11 @@ function togglePlayPause() {
     if (currentIsPlaying) {
         spotifyAction('pause', 'PUT');
         currentIsPlaying = false; 
-        updateUI(titleText.innerText, artistText.innerText, backgroundImage.src, false);
+        updateUI(titleText.innerText, artistText.innerText, currentImageUrl, false);
     } else {
         spotifyAction('play', 'PUT');
         currentIsPlaying = true;
-        updateUI(titleText.innerText, artistText.innerText, backgroundImage.src, true);
+        updateUI(titleText.innerText, artistText.innerText, currentImageUrl, true);
     }
 }
 
@@ -835,6 +929,7 @@ document.addEventListener('touchend', (e) => {
     
     if (Math.abs(diffX) > 50 && Math.abs(diffX) > Math.abs(diffY)) {
         isProcessingSwipe = true;
+        lastSwipeActionTime = Date.now();
         swipeOverlay.style.transition = 'transform 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94)';
         swipeOverlay.style.transform = 'translateX(0)';
         
