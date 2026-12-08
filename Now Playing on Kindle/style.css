@@ -162,7 +162,8 @@ html, body {
          /* Remove padding on single un-scrolled items in portrait for true centering, JS handles scrolled state */
     }
 
-    #overlay-clock-group {
+    #overlay-clock-group,
+    #overlay-clock-tint {
         display: none;
     }
 }

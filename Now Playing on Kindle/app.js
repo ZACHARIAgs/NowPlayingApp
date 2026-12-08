@@ -59,6 +59,7 @@ const overlayClockMask = document.getElementById('overlay-clock-mask');
 const overlayMaskBg = document.getElementById('overlay-mask-bg');
 const overlayDarkRect = document.getElementById('overlay-dark-rect');
 const overlayClockGroup = document.getElementById('overlay-clock-group');
+const overlayClockTint = document.getElementById('overlay-clock-tint');
 const overlayClockHours = document.getElementById('overlay-clock-hours');
 const overlayColonTop = document.getElementById('overlay-colon-top');
 const overlayColonBottom = document.getElementById('overlay-colon-bottom');
@@ -452,8 +453,10 @@ function updateOverlayClockLayout() {
     const isPortrait = window.matchMedia('(max-aspect-ratio: 3/4)').matches || (W / H <= 0.75);
     if (isPortrait) {
         overlayClockGroup.setAttribute('display', 'none');
+        if (overlayClockTint) overlayClockTint.setAttribute('display', 'none');
     } else {
         overlayClockGroup.removeAttribute('display');
+        if (overlayClockTint) overlayClockTint.removeAttribute('display');
     }
 
     const vmin = Math.min(W, H);
