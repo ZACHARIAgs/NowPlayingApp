@@ -13,14 +13,24 @@ let currentRepeat = 'off';
 let lastModeChange = 0;
 
 // ====== CLOCK STATE ======
-let isClockMode = false;
+const params = new URLSearchParams(window.location.search);
+const VIEW = (params.get("view") || "auto").toLowerCase();   // "auto" | "clock" | "spotify"
+const THEME = (params.get("theme") || "auto").toLowerCase(); // "auto" | "light" | "dark"
 
-function isWithinNightSchedule(d = new Date()) {
-    const h = d.getHours();
-    return h >= 0 && h < 7;
+function shouldShowSpotify(isPlaying) {
+    if (VIEW === "spotify") return true;
+    if (VIEW === "clock") return false;
+    return Boolean(isPlaying); // "auto"
 }
 
-let lastScheduleWindow = isWithinNightSchedule();
+function isDarkClock(hour) {
+    if (THEME === "dark") return true;
+    if (THEME === "light") return false;
+    return hour >= 0 && hour < 7; // "auto"
+}
+
+let isClockMode = false;
+let lastScheduleWindow = isDarkClock(new Date().getHours());
 let isClockDimmed = lastScheduleWindow;
 let clockIntervalId = null;
 let clockFadeTimer = null;
@@ -124,6 +134,12 @@ async function checkAuth() {
         }
     } 
     
+    if (VIEW === "clock") {
+        loginOverlay.style.display = 'none';
+        setClockMode(true, false);
+        return;
+    }
+
     if (accessToken) {
         loginOverlay.style.display = 'none';
         startPolling();
@@ -200,7 +216,7 @@ async function refreshToken() {
 }
 
 async function startPolling() {
-    setClockMode(true, false);
+    setClockMode(!shouldShowSpotify(false), false);
     fetchNowPlaying(); // fetch immediately
     setInterval(fetchNowPlaying, 5000); // then every 5 seconds
 }
@@ -271,7 +287,7 @@ async function fetchNowPlaying() {
 
 
 function updateUI(title, artist, imageUrl, isPlaying) {
-    if (title === 'Nothing playing' || isPlaying === false) {
+    if (!shouldShowSpotify(title !== 'Nothing playing' && isPlaying !== false)) {
         setClockMode(true);
         return; // Skip rest of updates to display bedroom clock
     } else {
@@ -599,7 +615,7 @@ function updateFlipUnit(unitId, newVal, animate) {
 
 function updateClock(animate = true) {
     const now = new Date();
-    const currentWindow = isWithinNightSchedule(now);
+    const currentWindow = isDarkClock(now.getHours());
     if (currentWindow !== lastScheduleWindow) {
         lastScheduleWindow = currentWindow;
         isClockDimmed = currentWindow;
