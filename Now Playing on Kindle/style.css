@@ -24,37 +24,15 @@ html, body {
     align-items: center;
 }
 
-#background-rotator {
-    position: relative;
-    width: 100%;
-    height: 100%;
-    animation: rotate 60s linear infinite;
-    will-change: transform;
-    transform: translateZ(0); /* Single GPU-rotated layer for both background textures */
-}
-
-#background-image,
-#background-image-fade {
-    position: absolute;
-    top: 0;
-    left: 0;
+#background-image {
     width: 100%;
     height: 100%;
     object-fit: cover;
     filter: blur(40px);
-    transform: translateZ(0); /* Cache each blurred image on the GPU */
-}
-
-#background-image {
-    z-index: 1;
+    animation: rotate 60s linear infinite;
     opacity: 1; /* Full brightness behind cutout clock mask */
-}
-
-#background-image-fade {
-    z-index: 2;
-    display: none;
-    opacity: 0;
-    pointer-events: none;
+    will-change: transform;
+    transform: translateZ(0); /* Cache the blurred image on the GPU */
 }
 
 @keyframes rotate {
@@ -97,7 +75,6 @@ html, body {
 }
 
 #album-art-border {
-    position: relative;
     width: 165px;
     height: 165px;
     border-radius: 16px;
@@ -106,25 +83,10 @@ html, body {
     flex-shrink: 0;
 }
 
-#album-art,
-#album-art-fade {
-    position: absolute;
-    top: 0;
-    left: 0;
+#album-art {
     width: 100%;
     height: 100%;
     object-fit: cover;
-}
-
-#album-art {
-    z-index: 1;
-}
-
-#album-art-fade {
-    z-index: 2;
-    display: none;
-    opacity: 0;
-    pointer-events: none;
 }
 
 #text-container {
