@@ -567,28 +567,51 @@ function renderOverlayCanvas(force = false, hoursArg = null, minutesArg = null) 
     const isPortrait = window.matchMedia('(max-aspect-ratio: 3/4)').matches || (W / H <= 0.75);
     if (isPortrait) return;
 
+    const flipHoursUnit = document.getElementById('flip-hours');
+    const flipMinutesUnit = document.getElementById('flip-minutes');
+    const hRect = flipHoursUnit ? flipHoursUnit.getBoundingClientRect() : null;
+    const mRect = flipMinutesUnit ? flipMinutesUnit.getBoundingClientRect() : null;
+
     const vmin = Math.min(W, H);
-    const digitSize = Math.round(vmin * 0.56);
-    const hoursX = Math.round(W * 0.27);
-    const minutesX = Math.round(W * 0.73);
-    const centerY = Math.round(H * 0.5);
+    const flipStyle = flipHoursUnit ? getComputedStyle(flipHoursUnit) : null;
+    const digitSize = (flipStyle && parseFloat(flipStyle.fontSize)) || Math.round(vmin * 0.56);
+    const fontFamily = (flipStyle && flipStyle.fontFamily) || "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif";
+    const fontWeight = (flipStyle && flipStyle.fontWeight) || '800';
+
+    const hoursX = (hRect && hRect.width > 0) ? (hRect.left + hRect.width / 2) : (W * 0.27);
+    const minutesX = (mRect && mRect.width > 0) ? (mRect.left + mRect.width / 2) : (W * 0.73);
+    const centerY = (hRect && hRect.height > 0) ? (hRect.top + hRect.height / 2) : (H * 0.5);
     const colonRadius = Math.max(4, Math.round(digitSize * 0.068));
     const colonOffsetY = Math.round(digitSize * 0.16);
 
-    overlayCtx.font = `800 ${digitSize}px 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif`;
+    overlayCtx.font = `${fontWeight} ${digitSize}px ${fontFamily}`;
     overlayCtx.textAlign = 'center';
-    overlayCtx.textBaseline = 'middle';
+    overlayCtx.textBaseline = 'alphabetic';
+
+    const refMetrics = overlayCtx.measureText('0');
+    let textY;
+    let colonCenterY;
+    if (typeof refMetrics.fontBoundingBoxAscent === 'number' && typeof refMetrics.fontBoundingBoxDescent === 'number') {
+        textY = centerY + (refMetrics.fontBoundingBoxAscent - refMetrics.fontBoundingBoxDescent) / 2;
+        colonCenterY = (typeof refMetrics.actualBoundingBoxAscent === 'number')
+            ? (textY - refMetrics.actualBoundingBoxAscent / 2)
+            : centerY;
+    } else {
+        overlayCtx.textBaseline = 'middle';
+        textY = centerY + digitSize * 0.14;
+        colonCenterY = centerY;
+    }
 
     const hoursWidth = overlayCtx.measureText(hoursStr).width;
     const minutesWidth = overlayCtx.measureText(minutesStr).width;
     const colonX = Math.round(((hoursX + hoursWidth / 2) + (minutesX - minutesWidth / 2)) / 2);
 
     function drawClockShapes() {
-        overlayCtx.fillText(hoursStr, hoursX, centerY);
-        overlayCtx.fillText(minutesStr, minutesX, centerY);
+        overlayCtx.fillText(hoursStr, hoursX, textY);
+        overlayCtx.fillText(minutesStr, minutesX, textY);
         overlayCtx.beginPath();
-        overlayCtx.arc(colonX, centerY - colonOffsetY, colonRadius, 0, Math.PI * 2);
-        overlayCtx.arc(colonX, centerY + colonOffsetY, colonRadius, 0, Math.PI * 2);
+        overlayCtx.arc(colonX, colonCenterY - colonOffsetY, colonRadius, 0, Math.PI * 2);
+        overlayCtx.arc(colonX, colonCenterY + colonOffsetY, colonRadius, 0, Math.PI * 2);
         overlayCtx.fill();
     }
 
