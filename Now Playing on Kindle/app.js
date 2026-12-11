@@ -35,8 +35,15 @@ let isClockDimmed = lastScheduleWindow;
 let clockIntervalId = null;
 let clockFadeTimer = null;
 let clockInitializedDisplay = false;
-let overlayMeasureCtx = null;
-let overlayLayoutMetrics = { hoursX: 0, minutesX: 0, digitSize: 0 };
+let currentArtUrl = null;
+let currentBgSourceUrl = null;
+let bgBlurToken = 0;
+let bgCanvas = null;
+let bgCtx = null;
+let lastOverlayHours = null;
+let lastOverlayMinutes = null;
+let lastOverlayW = 0;
+let lastOverlayH = 0;
 const flipValues = { 'flip-hours': null, 'flip-minutes': null };
 const flipTimers = { 'flip-hours': null, 'flip-minutes': null };
 
@@ -54,16 +61,8 @@ const artistContainer = document.getElementById('artist-container');
 const contentContainer = document.getElementById('content-container');
 const swipeOverlay = document.getElementById('swipe-transition-overlay');
 const clockContainer = document.getElementById('clock-container');
-const overlaySvg = document.getElementById('overlay-svg');
-const overlayClockMask = document.getElementById('overlay-clock-mask');
-const overlayMaskBg = document.getElementById('overlay-mask-bg');
-const overlayDarkRect = document.getElementById('overlay-dark-rect');
-const overlayClockGroup = document.getElementById('overlay-clock-group');
-const overlayClockTint = document.getElementById('overlay-clock-tint');
-const overlayClockHours = document.getElementById('overlay-clock-hours');
-const overlayColonTop = document.getElementById('overlay-colon-top');
-const overlayColonBottom = document.getElementById('overlay-colon-bottom');
-const overlayClockMinutes = document.getElementById('overlay-clock-minutes');
+const overlayCanvas = document.getElementById('overlay-canvas');
+const overlayCtx = overlayCanvas ? overlayCanvas.getContext('2d') : null;
 
 // ====== AUTHENTICATION ======
 // PKCE Helpers
@@ -256,14 +255,16 @@ async function fetchNowPlaying() {
             const trackName = data.item.name;
             const artistName = data.item.artists.map(a => a.name).join(', ');
             let imageUrl = null;
+            let bgImageUrl = null;
             if (data.item.album && data.item.album.images.length > 0) {
                 imageUrl = data.item.album.images[0].url;
+                bgImageUrl = data.item.album.images[data.item.album.images.length - 1].url;
             }
 
             if (data.item.id !== currentTrackId || isPlaying !== currentIsPlaying) {
                 currentTrackId = data.item.id;
                 currentIsPlaying = isPlaying;
-                updateUI(trackName, artistName, imageUrl, isPlaying);
+                updateUI(trackName, artistName, imageUrl, isPlaying, bgImageUrl);
             }
             
             // Prevent Spotify API propagation delay from overwriting local state mid-cycle
@@ -287,7 +288,117 @@ async function fetchNowPlaying() {
 }
 
 
-function updateUI(title, artist, imageUrl, isPlaying) {
+function boxBlurChannelPass(src, dst, w, h, radius, horizontal) {
+    const windowSize = radius * 2 + 1;
+    if (horizontal) {
+        for (let y = 0; y < h; y++) {
+            const rowOffset = y * w;
+            for (let x = 0; x < w; x++) {
+                let r = 0, g = 0, b = 0, a = 0;
+                for (let k = -radius; k <= radius; k++) {
+                    const sx = x + k < 0 ? 0 : (x + k >= w ? w - 1 : x + k);
+                    const idx = (rowOffset + sx) * 4;
+                    r += src[idx];
+                    g += src[idx + 1];
+                    b += src[idx + 2];
+                    a += src[idx + 3];
+                }
+                const outIdx = (rowOffset + x) * 4;
+                dst[outIdx] = r / windowSize;
+                dst[outIdx + 1] = g / windowSize;
+                dst[outIdx + 2] = b / windowSize;
+                dst[outIdx + 3] = a / windowSize;
+            }
+        }
+    } else {
+        for (let x = 0; x < w; x++) {
+            for (let y = 0; y < h; y++) {
+                let r = 0, g = 0, b = 0, a = 0;
+                for (let k = -radius; k <= radius; k++) {
+                    const sy = y + k < 0 ? 0 : (y + k >= h ? h - 1 : y + k);
+                    const idx = (sy * w + x) * 4;
+                    r += src[idx];
+                    g += src[idx + 1];
+                    b += src[idx + 2];
+                    a += src[idx + 3];
+                }
+                const outIdx = (y * w + x) * 4;
+                dst[outIdx] = r / windowSize;
+                dst[outIdx + 1] = g / windowSize;
+                dst[outIdx + 2] = b / windowSize;
+                dst[outIdx + 3] = a / windowSize;
+            }
+        }
+    }
+}
+
+function updateBlurredBackground(bgUrl) {
+    if (!bgUrl) {
+        bgBlurToken++;
+        backgroundImage.classList.remove('preblurred');
+        backgroundImage.src = '';
+        currentBgSourceUrl = null;
+        return;
+    }
+
+    if (bgUrl === currentBgSourceUrl) return;
+
+    const token = ++bgBlurToken;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+
+    img.onload = () => {
+        if (token !== bgBlurToken) return;
+        try {
+            const size = 64;
+            if (!bgCanvas) {
+                bgCanvas = document.createElement('canvas');
+                bgCanvas.width = size;
+                bgCanvas.height = size;
+                bgCtx = bgCanvas.getContext('2d');
+            }
+            if (!bgCtx) throw new Error('No 2D context');
+
+            const sw = img.naturalWidth || img.width || size;
+            const sh = img.naturalHeight || img.height || size;
+            const sSize = Math.min(sw, sh);
+            const sx = (sw - sSize) / 2;
+            const sy = (sh - sSize) / 2;
+
+            bgCtx.clearRect(0, 0, size, size);
+            bgCtx.drawImage(img, sx, sy, sSize, sSize, 0, 0, size, size);
+
+            const imageData = bgCtx.getImageData(0, 0, size, size);
+            const bufA = imageData.data;
+            const bufB = new Uint8ClampedArray(bufA.length);
+            for (let pass = 0; pass < 3; pass++) {
+                boxBlurChannelPass(bufA, bufB, size, size, 2, true);
+                boxBlurChannelPass(bufB, bufA, size, size, 2, false);
+            }
+            bgCtx.putImageData(imageData, 0, 0);
+
+            const dataUrl = bgCanvas.toDataURL('image/png');
+            backgroundImage.classList.add('preblurred');
+            backgroundImage.src = dataUrl;
+            currentBgSourceUrl = bgUrl;
+        } catch (e) {
+            backgroundImage.classList.remove('preblurred');
+            backgroundImage.src = bgUrl;
+            currentBgSourceUrl = bgUrl;
+        }
+    };
+
+    img.onerror = () => {
+        if (token !== bgBlurToken) return;
+        backgroundImage.classList.remove('preblurred');
+        backgroundImage.src = bgUrl;
+        currentBgSourceUrl = bgUrl;
+    };
+
+    img.src = bgUrl;
+}
+
+function updateUI(title, artist, imageUrl, isPlaying, bgImageUrl = imageUrl) {
     if (!shouldShowSpotify(title !== 'Nothing playing' && isPlaying !== false)) {
         setClockMode(true);
         return; // Skip rest of updates to display bedroom clock
@@ -298,15 +409,17 @@ function updateUI(title, artist, imageUrl, isPlaying) {
     titleText.innerText = title;
     artistText.innerText = artist;
 
+    currentArtUrl = imageUrl || null;
     if (imageUrl) {
-        albumArt.src = imageUrl;
+        if (albumArt.getAttribute('src') !== imageUrl) {
+            albumArt.src = imageUrl;
+        }
         albumArt.parentElement.style.opacity = "1";
-        backgroundImage.src = imageUrl;
     } else {
         albumArt.parentElement.style.opacity = "0";
         albumArt.src = '';
-        backgroundImage.src = '';
     }
+    updateBlurredBackground(bgImageUrl || imageUrl);
 
     // Reset animations
     setupMarquee(titleContainer, titleWrapper, titleText);
@@ -314,12 +427,20 @@ function updateUI(title, artist, imageUrl, isPlaying) {
 }
 
 // ====== MARQUEE LOGIC ======
+function stopAllMarquees() {
+    currentAnimations.forEach((anim, wrapper) => {
+        if (anim.type === 'timeout') clearTimeout(anim.id);
+        wrapper.style.transition = 'none';
+        wrapper.style.transform = 'translate3d(0px, 0, 0)';
+    });
+    currentAnimations.clear();
+}
+
 function setupMarquee(container, wrapper, textElement) {
     // Cancel any running animations to prevent ghost scrolling
     if (currentAnimations.has(wrapper)) {
         const anim = currentAnimations.get(wrapper);
         if (anim.type === 'timeout') clearTimeout(anim.id);
-        if (anim.type === 'frame') cancelAnimationFrame(anim.id);
         currentAnimations.delete(wrapper);
     }
 
@@ -328,8 +449,8 @@ function setupMarquee(container, wrapper, textElement) {
         wrapper.removeChild(wrapper.lastChild);
     }
 
-    wrapper.style.transform = 'translate3d(0px, 0, 0)';
     wrapper.style.transition = 'none';
+    wrapper.style.transform = 'translate3d(0px, 0, 0)';
 
     // Measure
     const containerWidth = container.offsetWidth;
@@ -341,7 +462,7 @@ function setupMarquee(container, wrapper, textElement) {
         const clone = textElement.cloneNode(true);
         wrapper.appendChild(clone);
 
-        // Animate using JS for precise pausing
+        // Animate on compositor thread via CSS transition
         animateMarquee(wrapper, textElement.offsetWidth);
     } else {
         // Center text in portrait mode physically if it fits
@@ -362,49 +483,28 @@ function animateMarquee(wrapper, scrollWidth) {
     if (currentAnimations.has(wrapper)) {
         const anim = currentAnimations.get(wrapper);
         if (anim.type === 'timeout') clearTimeout(anim.id);
-        if (anim.type === 'frame') cancelAnimationFrame(anim.id);
     }
 
-    // Constants to match WPF app
+    // Constants to match WPF app (0.8px per 16.66ms = ~48.02px/s)
     const initialDelay = 5000;
-    const pixelsPerFrame = 0.8;
+    const speedPxPerSec = 0.8 * (1000 / 16.66);
+    const durationMs = Math.max(100, Math.round((scrollWidth / speedPxPerSec) * 1000));
+    const durationSec = (durationMs / 1000).toFixed(3);
 
-    let currentX = 0;
-    let lastTime = 0;
-
-    function step(timestamp) {
-        if (!lastTime) lastTime = timestamp;
-        const delta = timestamp - lastTime;
-        lastTime = timestamp;
-        
-        // Scale movement by delta time to keep speed consistent regardless of refresh rate
-        const speedMultiplier = delta / 16.66;
-        currentX -= (pixelsPerFrame * speedMultiplier);
-
-        if (-currentX >= scrollWidth) {
-            // Reset to beginning and pause
-            currentX = 0;
-            wrapper.style.transform = `translate3d(0px, 0, 0)`;
-            lastTime = 0;
-            const timeoutId = setTimeout(() => {
-                const frameId = requestAnimationFrame(step);
-                currentAnimations.set(wrapper, { type: 'frame', id: frameId });
-            }, initialDelay);
-            currentAnimations.set(wrapper, { type: 'timeout', id: timeoutId });
-        } else {
-            wrapper.style.transform = `translate3d(${currentX}px, 0, 0)`;
-            const frameId = requestAnimationFrame(step);
-            currentAnimations.set(wrapper, { type: 'frame', id: frameId });
-        }
+    function startCycle() {
+        wrapper.style.transition = 'none';
+        wrapper.style.transform = 'translate3d(0px, 0, 0)';
+        const waitId = setTimeout(() => {
+            void wrapper.offsetWidth;
+            wrapper.style.transition = `transform ${durationSec}s linear`;
+            wrapper.style.transform = `translate3d(-${scrollWidth}px, 0, 0)`;
+            const endId = setTimeout(startCycle, durationMs + 50);
+            currentAnimations.set(wrapper, { type: 'timeout', id: endId });
+        }, initialDelay);
+        currentAnimations.set(wrapper, { type: 'timeout', id: waitId });
     }
 
-    // Start with delay
-    wrapper.style.transform = `translate3d(0px, 0, 0)`;
-    const timeoutId = setTimeout(() => {
-        const frameId = requestAnimationFrame(step);
-        currentAnimations.set(wrapper, { type: 'frame', id: frameId });
-    }, initialDelay);
-    currentAnimations.set(wrapper, { type: 'timeout', id: timeoutId });
+    startCycle();
 }
 
 // Handle resizing
@@ -413,7 +513,7 @@ window.addEventListener('resize', () => {
         setupMarquee(titleContainer, titleWrapper, titleText);
         setupMarquee(artistContainer, artistWrapper, artistText);
     }
-    updateOverlayClockLayout();
+    renderOverlayCanvas(true);
 });
 
 // ====== CLOCK LOGIC ======
@@ -431,33 +531,41 @@ function toggleClockDim() {
     applyClockDimState();
 }
 
-function updateOverlayClockLayout() {
-    if (!overlaySvg || !overlayClockMask || !overlayMaskBg || !overlayDarkRect || !overlayClockGroup) return;
+function renderOverlayCanvas(force = false, hoursArg = null, minutesArg = null) {
+    if (!overlayCanvas || !overlayCtx) return;
+
     const W = document.documentElement.clientWidth || window.innerWidth || 800;
     const H = document.documentElement.clientHeight || window.innerHeight || 600;
 
-    overlaySvg.setAttribute('width', String(W));
-    overlaySvg.setAttribute('height', String(H));
-    overlaySvg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    let hoursStr = hoursArg;
+    let minutesStr = minutesArg;
+    if (hoursStr === null || minutesStr === null) {
+        const now = new Date();
+        hoursStr = String((now.getHours() % 12) || 12);
+        minutesStr = String(now.getMinutes()).padStart(2, '0');
+    }
 
-    overlayClockMask.setAttribute('x', '0');
-    overlayClockMask.setAttribute('y', '0');
-    overlayClockMask.setAttribute('width', String(W));
-    overlayClockMask.setAttribute('height', String(H));
+    if (!force && W === lastOverlayW && H === lastOverlayH && hoursStr === lastOverlayHours && minutesStr === lastOverlayMinutes) {
+        return;
+    }
 
-    overlayMaskBg.setAttribute('width', String(W));
-    overlayMaskBg.setAttribute('height', String(H));
-    overlayDarkRect.setAttribute('width', String(W));
-    overlayDarkRect.setAttribute('height', String(H));
+    if (overlayCanvas.width !== W || overlayCanvas.height !== H) {
+        overlayCanvas.width = W;
+        overlayCanvas.height = H;
+    }
+
+    lastOverlayW = W;
+    lastOverlayH = H;
+    lastOverlayHours = hoursStr;
+    lastOverlayMinutes = minutesStr;
+
+    overlayCtx.globalCompositeOperation = 'source-over';
+    overlayCtx.clearRect(0, 0, W, H);
+    overlayCtx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+    overlayCtx.fillRect(0, 0, W, H);
 
     const isPortrait = window.matchMedia('(max-aspect-ratio: 3/4)').matches || (W / H <= 0.75);
-    if (isPortrait) {
-        overlayClockGroup.setAttribute('display', 'none');
-        if (overlayClockTint) overlayClockTint.setAttribute('display', 'none');
-    } else {
-        overlayClockGroup.removeAttribute('display');
-        if (overlayClockTint) overlayClockTint.removeAttribute('display');
-    }
+    if (isPortrait) return;
 
     const vmin = Math.min(W, H);
     const digitSize = Math.round(vmin * 0.56);
@@ -467,52 +575,31 @@ function updateOverlayClockLayout() {
     const colonRadius = Math.max(4, Math.round(digitSize * 0.068));
     const colonOffsetY = Math.round(digitSize * 0.16);
 
-    overlayLayoutMetrics = { hoursX, minutesX, digitSize };
+    overlayCtx.font = `800 ${digitSize}px 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif`;
+    overlayCtx.textAlign = 'center';
+    overlayCtx.textBaseline = 'middle';
 
-    if (overlayClockHours) {
-        overlayClockHours.setAttribute('x', String(hoursX));
-        overlayClockHours.setAttribute('y', String(centerY));
-        overlayClockHours.setAttribute('font-size', String(digitSize));
-    }
-    if (overlayClockMinutes) {
-        overlayClockMinutes.setAttribute('x', String(minutesX));
-        overlayClockMinutes.setAttribute('y', String(centerY));
-        overlayClockMinutes.setAttribute('font-size', String(digitSize));
-    }
-    if (overlayColonTop && overlayColonBottom) {
-        overlayColonTop.setAttribute('cy', String(centerY - colonOffsetY));
-        overlayColonTop.setAttribute('r', String(colonRadius));
-        overlayColonBottom.setAttribute('cy', String(centerY + colonOffsetY));
-        overlayColonBottom.setAttribute('r', String(colonRadius));
+    const hoursWidth = overlayCtx.measureText(hoursStr).width;
+    const minutesWidth = overlayCtx.measureText(minutesStr).width;
+    const colonX = Math.round(((hoursX + hoursWidth / 2) + (minutesX - minutesWidth / 2)) / 2);
+
+    function drawClockShapes() {
+        overlayCtx.fillText(hoursStr, hoursX, centerY);
+        overlayCtx.fillText(minutesStr, minutesX, centerY);
+        overlayCtx.beginPath();
+        overlayCtx.arc(colonX, centerY - colonOffsetY, colonRadius, 0, Math.PI * 2);
+        overlayCtx.arc(colonX, centerY + colonOffsetY, colonRadius, 0, Math.PI * 2);
+        overlayCtx.fill();
     }
 
-    updateOverlayColonPosition();
-}
+    // Punch 43.1% out of the 0.48 black overlay (~0.273 black remaining) + 5% white floor lift
+    overlayCtx.globalCompositeOperation = 'destination-out';
+    overlayCtx.fillStyle = 'rgba(0, 0, 0, 0.431)';
+    drawClockShapes();
 
-function measureOverlayTextWidth(text, fontSize) {
-    if (!overlayMeasureCtx) {
-        const canvas = document.createElement('canvas');
-        overlayMeasureCtx = canvas.getContext('2d');
-    }
-    if (!overlayMeasureCtx) return 0;
-    overlayMeasureCtx.font = `800 ${fontSize}px 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif`;
-    return overlayMeasureCtx.measureText(text).width;
-}
-
-function updateOverlayColonPosition() {
-    if (!overlayColonTop || !overlayColonBottom || !overlayLayoutMetrics.digitSize) return;
-    const hoursStr = (overlayClockHours && overlayClockHours.textContent) || '12';
-    const minutesStr = (overlayClockMinutes && overlayClockMinutes.textContent) || '00';
-    const { hoursX, minutesX, digitSize } = overlayLayoutMetrics;
-
-    const hoursWidth = measureOverlayTextWidth(hoursStr, digitSize);
-    const minutesWidth = measureOverlayTextWidth(minutesStr, digitSize);
-
-    const hoursRight = hoursX + hoursWidth / 2;
-    const minutesLeft = minutesX - minutesWidth / 2;
-    const colonX = Math.round((hoursRight + minutesLeft) / 2);
-    overlayColonTop.setAttribute('cx', String(colonX));
-    overlayColonBottom.setAttribute('cx', String(colonX));
+    overlayCtx.globalCompositeOperation = 'source-over';
+    overlayCtx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+    drawClockShapes();
 }
 
 function setClockMode(enabled, animate = true) {
@@ -535,6 +622,8 @@ function setClockMode(enabled, animate = true) {
             clockContainer.style.opacity = '1';
             contentContainer.style.display = 'none';
             backgroundImage.style.display = 'none';
+            backgroundImage.style.animationPlayState = 'paused';
+            stopAllMarquees();
         } else if (changed || clockContainer.style.opacity !== '1') {
             clockContainer.style.visibility = 'visible';
             clockContainer.style.pointerEvents = 'auto';
@@ -545,6 +634,8 @@ function setClockMode(enabled, animate = true) {
                 if (isClockMode) {
                     contentContainer.style.display = 'none';
                     backgroundImage.style.display = 'none';
+                    backgroundImage.style.animationPlayState = 'paused';
+                    stopAllMarquees();
                 }
                 clockFadeTimer = null;
             }, 1020);
@@ -552,7 +643,8 @@ function setClockMode(enabled, animate = true) {
     } else {
         contentContainer.style.display = '';
         backgroundImage.style.display = '';
-        updateOverlayClockLayout();
+        backgroundImage.style.animationPlayState = 'running';
+        renderOverlayCanvas(true);
         updateClock(false);
         if (!animate) {
             clockContainer.style.transition = 'none';
@@ -629,18 +721,7 @@ function updateClock(animate = true) {
     const hoursStr = String(hours12);
     const minutesStr = String(now.getMinutes()).padStart(2, '0');
 
-    let overlayTimeChanged = false;
-    if (overlayClockHours && overlayClockHours.textContent !== hoursStr) {
-        overlayClockHours.textContent = hoursStr;
-        overlayTimeChanged = true;
-    }
-    if (overlayClockMinutes && overlayClockMinutes.textContent !== minutesStr) {
-        overlayClockMinutes.textContent = minutesStr;
-        overlayTimeChanged = true;
-    }
-    if (overlayTimeChanged) {
-        updateOverlayColonPosition();
-    }
+    renderOverlayCanvas(false, hoursStr, minutesStr);
 
     const shouldAnimateFlip = animate && isClockMode;
     updateFlipUnit('flip-hours', hoursStr, shouldAnimateFlip);
@@ -651,12 +732,12 @@ function resumeSpotifyFromClock() {
     spotifyAction('play', 'PUT');
     if (currentTrackId && currentTrackId !== 'none' && titleText.innerText !== 'Waiting for Spotify...') {
         currentIsPlaying = true;
-        updateUI(titleText.innerText, artistText.innerText, backgroundImage.src, true);
+        updateUI(titleText.innerText, artistText.innerText, currentArtUrl, true, currentBgSourceUrl);
     }
 }
 
 function initClock() {
-    updateOverlayClockLayout();
+    renderOverlayCanvas(true);
     applyClockDimState();
     updateClock(false);
     if (!clockIntervalId) {
@@ -715,11 +796,11 @@ function togglePlayPause() {
     if (currentIsPlaying) {
         spotifyAction('pause', 'PUT');
         currentIsPlaying = false; 
-        updateUI(titleText.innerText, artistText.innerText, backgroundImage.src, false);
+        updateUI(titleText.innerText, artistText.innerText, currentArtUrl, false, currentBgSourceUrl);
     } else {
         spotifyAction('play', 'PUT');
         currentIsPlaying = true;
-        updateUI(titleText.innerText, artistText.innerText, backgroundImage.src, true);
+        updateUI(titleText.innerText, artistText.innerText, currentArtUrl, true, currentBgSourceUrl);
     }
 }
 
