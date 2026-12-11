@@ -259,7 +259,7 @@ html, body {
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
-    transition: opacity 0.5s ease;
+    transition: opacity 1s ease;
     user-select: none;
     -webkit-user-select: none;
 }
@@ -353,12 +353,12 @@ html, body {
 
 .flip-unit.flipping .flip-leaf-top {
     visibility: visible;
-    animation: flipTop 0.25s ease-in forwards;
+    animation: flipTop 0.5s ease-in forwards;
 }
 
 .flip-unit.flipping .flip-leaf-bottom {
     visibility: visible;
-    animation: flipBottom 0.25s ease-out 0.25s both;
+    animation: flipBottom 0.5s ease-out 0.5s both;
 }
 
 @keyframes flipTop {

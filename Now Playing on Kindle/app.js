@@ -539,7 +539,7 @@ function setClockMode(enabled, animate = true) {
             clockContainer.style.visibility = 'visible';
             clockContainer.style.pointerEvents = 'auto';
             void clockContainer.offsetWidth;
-            clockContainer.style.transition = 'opacity 0.5s ease';
+            clockContainer.style.transition = 'opacity 1s ease';
             clockContainer.style.opacity = '1';
             clockFadeTimer = setTimeout(() => {
                 if (isClockMode) {
@@ -547,7 +547,7 @@ function setClockMode(enabled, animate = true) {
                     backgroundImage.style.display = 'none';
                 }
                 clockFadeTimer = null;
-            }, 520);
+            }, 1020);
         }
     } else {
         contentContainer.style.display = '';
@@ -561,14 +561,14 @@ function setClockMode(enabled, animate = true) {
             clockContainer.style.pointerEvents = 'none';
         } else if (changed || clockContainer.style.opacity !== '0') {
             clockContainer.style.pointerEvents = 'none';
-            clockContainer.style.transition = 'opacity 0.5s ease';
+            clockContainer.style.transition = 'opacity 1s ease';
             clockContainer.style.opacity = '0';
             clockFadeTimer = setTimeout(() => {
                 if (!isClockMode) {
                     clockContainer.style.visibility = 'hidden';
                 }
                 clockFadeTimer = null;
-            }, 520);
+            }, 1020);
         }
     }
 }
@@ -613,7 +613,7 @@ function updateFlipUnit(unitId, newVal, animate) {
         leafTop.textContent = newVal;
         unit.classList.remove('flipping');
         flipTimers[unitId] = null;
-    }, 520);
+    }, 1020);
 }
 
 function updateClock(animate = true) {
