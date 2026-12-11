@@ -44,6 +44,8 @@ let lastOverlayHours = null;
 let lastOverlayMinutes = null;
 let lastOverlayW = 0;
 let lastOverlayH = 0;
+let cachedBaselineKey = '';
+let cachedBaselineOffset = 0;
 const flipValues = { 'flip-hours': null, 'flip-minutes': null };
 const flipTimers = { 'flip-hours': null, 'flip-minutes': null };
 
@@ -531,11 +533,36 @@ function toggleClockDim() {
     applyClockDimState();
 }
 
+function measureDomBaselineOffset(digitSize, fontFamily, fontWeight) {
+    const key = `${fontWeight}|${digitSize}|${fontFamily}`;
+    if (key === cachedBaselineKey) return cachedBaselineOffset;
+
+    const box = document.createElement('div');
+    box.style.cssText = `position:fixed;top:0;left:-9999px;visibility:hidden;pointer-events:none;font-weight:${fontWeight};line-height:1;white-space:nowrap;font-size:${digitSize}px;font-family:${fontFamily};`;
+    box.appendChild(document.createTextNode('0'));
+
+    const probe = document.createElement('span');
+    probe.style.cssText = 'display:inline-block;width:0;height:0;overflow:hidden;vertical-align:baseline;';
+    box.appendChild(probe);
+
+    document.body.appendChild(box);
+    const boxRect = box.getBoundingClientRect();
+    const probeRect = probe.getBoundingClientRect();
+    document.body.removeChild(box);
+
+    cachedBaselineKey = key;
+    cachedBaselineOffset = (boxRect.height > 0)
+        ? (probeRect.bottom - (boxRect.top + boxRect.height / 2))
+        : (digitSize * 0.14);
+    return cachedBaselineOffset;
+}
+
 function renderOverlayCanvas(force = false, hoursArg = null, minutesArg = null) {
     if (!overlayCanvas || !overlayCtx) return;
 
-    const W = document.documentElement.clientWidth || window.innerWidth || 800;
-    const H = document.documentElement.clientHeight || window.innerHeight || 600;
+    const cRect = overlayCanvas.getBoundingClientRect();
+    const W = Math.round(cRect.width) || document.documentElement.clientWidth || window.innerWidth || 800;
+    const H = Math.round(cRect.height) || document.documentElement.clientHeight || window.innerHeight || 600;
 
     let hoursStr = hoursArg;
     let minutesStr = minutesArg;
@@ -569,8 +596,10 @@ function renderOverlayCanvas(force = false, hoursArg = null, minutesArg = null) 
 
     const flipHoursUnit = document.getElementById('flip-hours');
     const flipMinutesUnit = document.getElementById('flip-minutes');
+    const flipHoursSpan = flipHoursUnit ? flipHoursUnit.querySelector('.flip-card-top span') : null;
     const hRect = flipHoursUnit ? flipHoursUnit.getBoundingClientRect() : null;
     const mRect = flipMinutesUnit ? flipMinutesUnit.getBoundingClientRect() : null;
+    const sRect = flipHoursSpan ? flipHoursSpan.getBoundingClientRect() : null;
 
     const vmin = Math.min(W, H);
     const flipStyle = flipHoursUnit ? getComputedStyle(flipHoursUnit) : null;
@@ -578,9 +607,11 @@ function renderOverlayCanvas(force = false, hoursArg = null, minutesArg = null) 
     const fontFamily = (flipStyle && flipStyle.fontFamily) || "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif";
     const fontWeight = (flipStyle && flipStyle.fontWeight) || '800';
 
-    const hoursX = (hRect && hRect.width > 0) ? (hRect.left + hRect.width / 2) : (W * 0.27);
-    const minutesX = (mRect && mRect.width > 0) ? (mRect.left + mRect.width / 2) : (W * 0.73);
-    const centerY = (hRect && hRect.height > 0) ? (hRect.top + hRect.height / 2) : (H * 0.5);
+    const hoursX = (hRect && hRect.width > 0) ? (hRect.left - cRect.left + hRect.width / 2) : (W * 0.27);
+    const minutesX = (mRect && mRect.width > 0) ? (mRect.left - cRect.left + mRect.width / 2) : (W * 0.73);
+    const centerY = (sRect && sRect.height > 0)
+        ? (sRect.top - cRect.top + sRect.height / 2)
+        : ((hRect && hRect.height > 0) ? (hRect.top - cRect.top + hRect.height / 2) : (H * 0.5));
     const colonRadius = Math.max(4, Math.round(digitSize * 0.068));
     const colonOffsetY = Math.round(digitSize * 0.16);
 
@@ -588,19 +619,12 @@ function renderOverlayCanvas(force = false, hoursArg = null, minutesArg = null) 
     overlayCtx.textAlign = 'center';
     overlayCtx.textBaseline = 'alphabetic';
 
+    const textY = centerY + measureDomBaselineOffset(digitSize, fontFamily, fontWeight);
     const refMetrics = overlayCtx.measureText('0');
-    let textY;
-    let colonCenterY;
-    if (typeof refMetrics.fontBoundingBoxAscent === 'number' && typeof refMetrics.fontBoundingBoxDescent === 'number') {
-        textY = centerY + (refMetrics.fontBoundingBoxAscent - refMetrics.fontBoundingBoxDescent) / 2;
-        colonCenterY = (typeof refMetrics.actualBoundingBoxAscent === 'number')
-            ? (textY - refMetrics.actualBoundingBoxAscent / 2)
-            : centerY;
-    } else {
-        overlayCtx.textBaseline = 'middle';
-        textY = centerY + digitSize * 0.14;
-        colonCenterY = centerY;
-    }
+    const capHeight = (typeof refMetrics.actualBoundingBoxAscent === 'number' && refMetrics.actualBoundingBoxAscent > 0)
+        ? refMetrics.actualBoundingBoxAscent
+        : (digitSize * 0.72);
+    const colonCenterY = textY - capHeight / 2;
 
     const hoursWidth = overlayCtx.measureText(hoursStr).width;
     const minutesWidth = overlayCtx.measureText(minutesStr).width;
@@ -769,6 +793,7 @@ function initClock() {
 }
 
 initClock();
+window.addEventListener('load', () => renderOverlayCanvas(true));
 
 // Run auth check on load
 checkAuth();
